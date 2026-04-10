@@ -1,0 +1,22 @@
+# Dataset de imágenes (muy pesado para GitHub)
+wildfire/
+nowildfire/
+
+# Modelo entrenado
+wildfire_model.pt
+
+# Imágenes subidas por la app
+uploads/
+
+# Gráficas generadas
+training_history.png
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+*.egg-info/
+dist/
+build/

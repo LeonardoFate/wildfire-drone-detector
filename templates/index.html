@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Detector de Incendios — Dron</title>
+
+  <!-- Leaflet.js para el mapa -->
+  <link  rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+
+    header {
+      background: linear-gradient(135deg, #7f1d1d 0%, #1e1b4b 100%);
+      padding: 1.25rem 2rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.4);
+    }
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    header span { font-size: 1.8rem; }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 1.5rem;
+    }
+
+    /* ── Panel izquierdo ── */
+    .panel {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .panel h2 { font-size: 1rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: .05em; }
+
+    /* Zona drop */
+    #drop-zone {
+      border: 2px dashed #475569;
+      border-radius: 10px;
+      padding: 2rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: #f97316;
+      background: rgba(249,115,22,.07);
+    }
+    #drop-zone p { color: #64748b; font-size: .9rem; margin-top: .5rem; }
+    #drop-zone .icon { font-size: 2.5rem; }
+
+    #file-input { display: none; }
+
+    .file-list { max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: .4rem; }
+    .file-item {
+      background: #0f172a;
+      border-radius: 6px;
+      padding: .4rem .75rem;
+      font-size: .82rem;
+      color: #94a3b8;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    label[for="threshold"] { font-size: .85rem; color: #94a3b8; }
+    #threshold-val { color: #f97316; font-weight: 700; }
+    input[type=range] { width: 100%; accent-color: #f97316; }
+
+    button#analyze-btn {
+      background: #f97316;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: .8rem;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    button#analyze-btn:hover { background: #ea580c; }
+    button#analyze-btn:disabled { background: #475569; cursor: not-allowed; }
+
+    /* Estadísticas */
+    .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .75rem; }
+    .stat-card {
+      background: #0f172a;
+      border-radius: 8px;
+      padding: .75rem;
+      text-align: center;
+    }
+    .stat-card .num { font-size: 1.6rem; font-weight: 700; }
+    .stat-card .lbl { font-size: .75rem; color: #64748b; }
+    .fire  { color: #ef4444; }
+    .safe  { color: #22c55e; }
+    .total { color: #60a5fa; }
+
+    /* ── Panel derecho: mapa + tabla ── */
+    .right-panel { display: flex; flex-direction: column; gap: 1.5rem; }
+
+    #map {
+      border-radius: 12px;
+      height: 380px;
+      background: #1e293b;
+    }
+
+    .results-table-wrap {
+      background: #1e293b;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .results-table-wrap h2 {
+      font-size: .9rem; font-weight: 600; color: #94a3b8;
+      text-transform: uppercase; letter-spacing: .05em;
+      padding: 1rem 1.25rem .5rem;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th {
+      background: #0f172a;
+      color: #64748b;
+      text-align: left;
+      padding: .6rem 1rem;
+      font-weight: 500;
+    }
+    td { padding: .6rem 1rem; border-bottom: 1px solid #0f172a; }
+    tr:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-block;
+      padding: .2rem .6rem;
+      border-radius: 999px;
+      font-size: .78rem;
+      font-weight: 600;
+    }
+    .badge-fire { background: rgba(239,68,68,.15); color: #ef4444; }
+    .badge-safe { background: rgba(34,197,94,.15);  color: #22c55e; }
+
+    .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 5px; }
+    .no-coords { color: #475569; font-size: .8rem; }
+
+    /* Spinner */
+    .spinner {
+      display: none;
+      width: 20px; height: 20px;
+      border: 3px solid rgba(255,255,255,.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin: 0 auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Status bar */
+    #status-bar {
+      background: #1e293b;
+      border-radius: 8px;
+      padding: .6rem 1rem;
+      font-size: .82rem;
+      color: #64748b;
+      min-height: 36px;
+    }
+
+    @media (max-width: 800px) {
+      .container { grid-template-columns: 1fr; }
+      #map { height: 280px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <span>🔥</span>
+  <h1>Detector de Incendios — Fotografía Aérea de Dron</h1>
+</header>
+
+<div class="container">
+
+  <!-- ── Columna izquierda ── -->
+  <div class="panel">
+    <h2>Cargar imágenes</h2>
+
+    <div id="drop-zone">
+      <div class="icon">📷</div>
+      <strong>Arrastra fotos aquí</strong>
+      <p>o haz clic para seleccionar</p>
+      <p>JPG · PNG · BMP · TIFF</p>
+      <input type="file" id="file-input" multiple accept="image/*" />
+    </div>
+
+    <div class="file-list" id="file-list"></div>
+
+    <div>
+      <label for="threshold">
+        Umbral de confianza: <span id="threshold-val">50%</span>
+      </label>
+      <input type="range" id="threshold" min="1" max="99" value="50" />
+    </div>
+
+    <div id="status-bar">Esperando imágenes...</div>
+
+    <button id="analyze-btn" disabled>
+      <span id="btn-label">Analizar</span>
+      <div class="spinner" id="spinner"></div>
+    </button>
+
+    <h2>Resumen</h2>
+    <div class="stats">
+      <div class="stat-card"><div class="num total" id="stat-total">0</div><div class="lbl">Total</div></div>
+      <div class="stat-card"><div class="num fire"  id="stat-fire">0</div><div class="lbl">Incendios</div></div>
+      <div class="stat-card"><div class="num safe"  id="stat-safe">0</div><div class="lbl">Seguros</div></div>
+    </div>
+  </div>
+
+  <!-- ── Columna derecha ── -->
+  <div class="right-panel">
+    <div id="map"></div>
+
+    <div class="results-table-wrap">
+      <h2>Resultados individuales</h2>
+      <table id="results-table">
+        <thead>
+          <tr>
+            <th>Imagen</th>
+            <th>Archivo</th>
+            <th>Estado</th>
+            <th>Confianza</th>
+            <th>Coordenadas</th>
+          </tr>
+        </thead>
+        <tbody id="results-body">
+          <tr><td colspan="5" style="color:#475569;text-align:center;padding:2rem;">Sin resultados todavía</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Mapa ────────────────────────────────────────────────────────────────────
+const map = L.map("map", { center: [51.0, -113.9], zoom: 8 });
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: "© OpenStreetMap contributors",
+  maxZoom: 18,
+}).addTo(map);
+
+const markersLayer = L.layerGroup().addTo(map);
+
+function updateMap(results) {
+  markersLayer.clearLayers();
+  const latLngs = [];
+
+  results.forEach(r => {
+    if (!r.coords) return;
+    const { lat, lon } = r.coords;
+    latLngs.push([lat, lon]);
+    const isFire = r.label === "wildfire";
+    const color  = isFire ? "#ef4444" : "#22c55e";
+    const circle = L.circleMarker([lat, lon], {
+      radius: isFire ? 9 : 5,
+      color,
+      fillColor: color,
+      fillOpacity: isFire ? 0.85 : 0.5,
+      weight: 2,
+    });
+    circle.bindPopup(`
+      <b>${isFire ? "🔥 INCENDIO" : "✓ Sin incendio"}</b><br>
+      Confianza: ${(r.score * 100).toFixed(1)}%<br>
+      ${r.filename}<br>
+      ${lat.toFixed(5)}°N, ${lon.toFixed(5)}°E
+    `);
+    circle.addTo(markersLayer);
+  });
+
+  if (latLngs.length > 0) {
+    map.fitBounds(L.latLngBounds(latLngs), { padding: [30, 30] });
+  }
+}
+
+// ── Archivos seleccionados ───────────────────────────────────────────────────
+let selectedFiles = [];
+
+const dropZone    = document.getElementById("drop-zone");
+const fileInput   = document.getElementById("file-input");
+const fileList    = document.getElementById("file-list");
+const analyzeBtn  = document.getElementById("analyze-btn");
+const statusBar   = document.getElementById("status-bar");
+const spinner     = document.getElementById("spinner");
+const btnLabel    = document.getElementById("btn-label");
+const thresholdEl = document.getElementById("threshold");
+const threshValEl = document.getElementById("threshold-val");
+
+thresholdEl.addEventListener("input", () => {
+  threshValEl.textContent = thresholdEl.value + "%";
+});
+
+dropZone.addEventListener("click", () => fileInput.click());
+dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("drag-over");
+  addFiles([...e.dataTransfer.files]);
+});
+fileInput.addEventListener("change", () => addFiles([...fileInput.files]));
+
+function addFiles(files) {
+  files.forEach(f => {
+    if (f.type.startsWith("image/")) selectedFiles.push(f);
+  });
+  renderFileList();
+}
+
+function renderFileList() {
+  fileList.innerHTML = selectedFiles.map((f, i) => `
+    <div class="file-item">
+      <span>${f.name}</span>
+      <span style="color:#64748b">${(f.size/1024).toFixed(0)} KB</span>
+    </div>
+  `).join("");
+  analyzeBtn.disabled = selectedFiles.length === 0;
+  statusBar.textContent = selectedFiles.length === 0
+    ? "Esperando imágenes..."
+    : `${selectedFiles.length} imagen(es) lista(s) para analizar.`;
+}
+
+// ── Análisis ─────────────────────────────────────────────────────────────────
+analyzeBtn.addEventListener("click", async () => {
+  if (!selectedFiles.length) return;
+
+  analyzeBtn.disabled = true;
+  btnLabel.style.display = "none";
+  spinner.style.display  = "block";
+  statusBar.textContent  = "Analizando...";
+
+  const threshold = parseInt(thresholdEl.value) / 100;
+  const formData  = new FormData();
+  selectedFiles.forEach(f => formData.append("images", f));
+  formData.append("threshold", threshold);
+
+  try {
+    const res  = await fetch("/predict", { method: "POST", body: formData });
+    const data = await res.json();
+
+    if (!res.ok) {
+      statusBar.textContent = data.error || "Error del servidor.";
+      return;
+    }
+
+    renderResults(data);
+    updateMap(data);
+  } catch (err) {
+    statusBar.textContent = "Error de red: " + err.message;
+  } finally {
+    analyzeBtn.disabled = false;
+    btnLabel.style.display = "inline";
+    spinner.style.display  = "none";
+  }
+});
+
+function renderResults(results) {
+  const fires = results.filter(r => r.label === "wildfire");
+  const safe  = results.filter(r => r.label === "nowildfire");
+
+  document.getElementById("stat-total").textContent = results.length;
+  document.getElementById("stat-fire").textContent  = fires.length;
+  document.getElementById("stat-safe").textContent  = safe.length;
+
+  statusBar.textContent =
+    `Análisis completo. ${fires.length} incendio(s) detectado(s) de ${results.length} imagen(es).`;
+
+  const tbody = document.getElementById("results-body");
+  tbody.innerHTML = results
+    .sort((a, b) => b.score - a.score)
+    .map(r => {
+      const isFire = r.label === "wildfire";
+      const badge  = isFire
+        ? '<span class="badge badge-fire">🔥 Incendio</span>'
+        : '<span class="badge badge-safe">✓ Seguro</span>';
+      const pct  = (r.score * 100).toFixed(1);
+      const img  = r.preview_url
+        ? `<img src="${r.preview_url}" class="thumb" />`
+        : "—";
+      const coords = r.coords
+        ? `${r.coords.lat.toFixed(4)}°N<br>${r.coords.lon.toFixed(4)}°E`
+        : '<span class="no-coords">Sin GPS</span>';
+      return `
+        <tr>
+          <td>${img}</td>
+          <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+              title="${r.filename}">${r.filename}</td>
+          <td>${badge}</td>
+          <td>
+            <div style="background:#0f172a;border-radius:999px;height:6px;width:100px;overflow:hidden">
+              <div style="background:${isFire ? '#ef4444' : '#22c55e'};width:${pct}%;height:100%"></div>
+            </div>
+            <span style="font-size:.78rem;color:#94a3b8">${pct}%</span>
+          </td>
+          <td style="font-size:.8rem">${coords}</td>
+        </tr>`;
+    }).join("");
+}
+
+// ── Status del modelo ────────────────────────────────────────────────────────
+fetch("/status").then(r => r.json()).then(s => {
+  if (!s.model_ready) {
+    statusBar.innerHTML =
+      '<span style="color:#f97316">⚠ Modelo no encontrado. Ejecuta: <code>python train.py</code></span>';
+  }
+});
+</script>
+</body>
+</html>
